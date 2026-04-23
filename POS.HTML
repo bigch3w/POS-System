@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>POS系统</title>
+
+<link rel="manifest" href="manifest.json">
+
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="POS系统">
+
+<link rel="apple-touch-icon" href="icon.png">
+
+<style>
+body { font-family: Arial; padding: 10px; }
+
+button {
+  padding:10px;
+  margin:5px;
+  border:none;
+  border-radius:6px;
+  font-size:16px;
+}
+
+.item-btn {
+  width:22%;
+  background:#ffcc00;
+  font-size:20px;
+  font-weight:bold;
+}
+
+.selected { background:#ff8800 !important; }
+
+.extra-btn {
+  background:#00c4ff;
+  margin:5px;
+  padding:10px;
+  border-radius:8px;
+  font-size:16px;
+  min-width:70px;
+}
+
+.extra-btn:hover {
+  background:#00a0cc;
+}
+
+.extra-on { background:#0077ff !important; color:white; }
+
+#extraArea {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.action-btn { background:#28a745; color:white; }
+
+.danger { background:red; color:white; }
+
+.hidden { display:none; }
+
+#settingsPanel {
+  background:#fff;
+  border:1px solid #ccc;
+  padding:10px;
+  margin-top:10px;
+}
+
+
+.extra-plus {
+  background:#28a745; /* 绿色 */
+  color:white;
+}
+
+.extra-minus {
+  background:#dc3545; /* 红色 */
+  color:white;
+}
+
+.extra-zero {
+  background:#999; /* 灰色 */
+  color:white;
+}
+
+.extra-btn {
+  min-width: 70px;
+  padding: 10px;
+  text-align: center;
+  border-radius:8px;
+}
+
+.record-btn {
+  width: 25%;
+  padding: 6px 10px;
+  font-size: 36px;
+  border-radius: 6px;
+  text-align: left;  
+  background: #007bff;
+  border: 1px solid #ccc;
+  color: white;
+}
+.record-btn:hover {
+  background: #e0e0e0;
+}
+
+</style>
+</head>
+
+<body>
+
+<h3>POS系统</h3>
+
+<!-- ================= START ================= -->
+<div id="step1">
+  <input id="name" placeholder="客户名称">
+  <button class="action-btn" onclick="start()">开始</button>
+  <button class="section-btn" onclick="toggleSettings()">⚙️ 设定</button>
+</div>
+
+<!-- ================= MAIN ================= -->
+<div id="step2" class="hidden">
+
+  <h4 id="customer"></h4>
+
+  <div id="items"></div>
+
+  <div id="extraArea"></div>
+
+  <div id="preview"></div>
+
+  <input id="weight" type="number" placeholder="公斤">
+
+  <button class="action-btn" onclick="addItem()">加入</button>
+
+  <div id="cart"></div>
+
+  <div id="total">总计 RM0.00</div>
+
+  <button class="action-btn" onclick="checkout()">结算</button>
+
+</div>
+
+<!-- ================= SETTINGS ================= -->
+<div id="settingsPanel" class="hidden">
+
+  <h3>⚙️ 设定中心</h3>
+
+<button onclick="showProductSetting()">商品管理</button> 
+<button onclick="showExtraSetting()">附加价格管理</button>
+<button onclick="showSalesRecord()">销售记录</button>
+
+  <div id="settingsContent"></div>
+
+  <hr>
+
+  <button class="action-btn" onclick="saveSettings()">保存</button>
+  <button class="danger" onclick="cancelSettings()">取消</button>
+  <button onclick="resetSettings()">重置</button>
+
+</div>
+
+<script>
+
+let currentSettingView = "";
+
+let products = JSON.parse(localStorage.getItem("products")) || {
+  A:10, B:15, C:8, D:20
+};
+
+let extras = [];
+
+for(let i = -2; i <= 2; i += 0.5){
+  extras.push(parseFloat(i.toFixed(2)));
+}
+
+let selected="";
+let cart=[];
+let total=0;
+let customerName="";
+
+let extraValue=0;
+
+// ====== 🔥 设定快照（关键新增） ======
+let backupProducts = null;
+let backupExtras = null;
+
+// ================= UI =================
+function renderProducts(){
+  let html="";
+  for(let p in products){
+    html += `
+      <button class="item-btn" onclick="selectItem('${p}',this)">
+        ${p}<br>RM${products[p]}
+      </button>`;
+  }
+  document.getElementById("items").innerHTML = html;
+}
+renderProducts();
+
+// ================= START =================
+function start(){
+  customerName=document.getElementById("name").value;
+
+  if(!customerName){
+    alert("请输入客户名称");
+    return;
+  }
+
+  document.getElementById("step1").classList.add("hidden");
+  document.getElementById("step2").classList.remove("hidden");
+
+  document.getElementById("customer").innerText="客户:"+customerName;
+  renderExtras();
+}
+
+// ================= SELECT =================
+function selectItem(p,btn){
+  selected=p;
+
+  document.querySelectorAll(".item-btn")
+  .forEach(b=>b.classList.remove("selected"));
+
+  btn.classList.add("selected");
+
+  updatePreview();
+}
+
+// ================= EXTRA =================
+
+function getExtra(){
+  return extraValue;
+}
+
+// ================= PREVIEW =================
+function updatePreview(){
+  if(!selected) return;
+
+  let price = products[selected] + getExtra();
+
+  document.getElementById("preview").innerText=
+  "商品:"+selected+" | 单价: RM"+price.toFixed(2);
+}
+
+// ================= ADD =================
+function addItem(){
+  let w=parseFloat(document.getElementById("weight").value);
+
+  if(!selected) return alert("请选择商品");
+  if(isNaN(w)) return alert("请输入重量");
+
+  let price = products[selected] + getExtra();
+  let subtotal = price*w;
+
+  cart.push({name:selected,price,weight:w,subtotal});
+
+  total+=subtotal;
+
+  renderCart();
+
+  extraValue = 0;
+document.querySelectorAll(".extra-btn")
+  .forEach(b=>b.classList.remove("extra-on"));
+document.getElementById("weight").value = "";
+}
+
+// ================= CART =================
+function renderCart(){
+  let div=document.getElementById("cart");
+  div.innerHTML="";
+
+  cart.forEach((c,i)=>{
+    div.innerHTML+=`
+      <div>
+      ${c.name} RM${c.price} x ${c.weight}kg
+      = RM${c.subtotal.toFixed(2)}
+      <button class="danger" onclick="removeItem(${i})">X</button>
+      </div>
+    `;
+  });
+
+  document.getElementById("total").innerText=
+  "总计 RM"+total.toFixed(2);
+}
+
+function removeItem(i){
+  total-=cart[i].subtotal;
+  cart.splice(i,1);
+  renderCart();
+}
+
+// ================= SETTINGS OPEN =================
+function toggleSettings(){
+
+  document.getElementById("settingsPanel")
+  .classList.toggle("hidden");
+
+  // 🔥 进入设定时保存快照
+  backupProducts = JSON.parse(JSON.stringify(products));
+  backupExtras = JSON.parse(JSON.stringify(extras));
+}
+
+// ================= PRODUCT SETTINGS =================
+function showProductSetting(){
+
+  if(currentSettingView === "product"){
+    document.getElementById("settingsContent").innerHTML = "";
+    currentSettingView = "";
+    return;
+  }
+
+  currentSettingView = "product";
+
+  let html="<h4>商品管理</h4>";
+
+  for(let p in products){
+    html+=`
+      <div>
+        名称 <input value="${p}" onchange="renameProduct('${p}',this.value)">
+        价格 <input value="${products[p]}" onchange="updatePrice('${p}',this.value)">
+        <button onclick="deleteProduct('${p}')">删除</button>
+      </div>
+    `;
+  }
+
+  html+=`
+    <input id="newPName">
+    <input id="newPPrice">
+    <button onclick="addProduct()">新增</button>
+  `;
+
+  document.getElementById("settingsContent").innerHTML=html;
+}
+
+function updatePrice(p,v){
+  products[p]=parseFloat(v);
+}
+
+function renameProduct(oldName,newName){
+  if(!newName) return;
+  products[newName]=products[oldName];
+  delete products[oldName];
+}
+
+function deleteProduct(p){
+  delete products[p];
+  showProductSetting();
+}
+
+function addProduct(){
+  let n=document.getElementById("newPName").value;
+  let p=parseFloat(document.getElementById("newPPrice").value);
+
+  if(n && !isNaN(p)){
+    products[n]=p;
+  }
+}
+
+
+// ================= EXTRA SETTINGS =================
+function showExtraSetting(){
+
+  if(currentSettingView === "extra"){
+    document.getElementById("settingsContent").innerHTML = "";
+    currentSettingView = "";
+    return;
+  }
+
+  currentSettingView = "extra";
+
+  let html="<h4>附加价格管理</h4>";
+
+  extras.forEach((e,i)=>{
+    html+=`
+      <div>
+        <input value="${e}" onchange="updateExtra(${i},this.value)">
+        <button onclick="deleteExtra(${i})">删除</button>
+      </div>
+    `;
+  });
+
+  html+=`
+    <input id="newExtra">
+    <button onclick="addExtra()">新增</button>
+  `;
+
+  document.getElementById("settingsContent").innerHTML=html;
+}
+
+function updateExtra(i,v){
+  extras[i]=parseFloat(v);
+}
+
+function deleteExtra(i){
+  extras.splice(i,1);
+  showExtraSetting();
+}
+
+function addExtra(){
+  let v=parseFloat(document.getElementById("newExtra").value);
+  if(!isNaN(v)){
+    extras.push(v);
+    showExtraSetting();
+  }
+}
+
+
+// ================= SAVE / CANCEL / RESET =================
+function saveSettings(){
+
+  localStorage.setItem("products",JSON.stringify(products));
+  localStorage.setItem("extras",JSON.stringify(extras));
+
+  renderProducts();
+
+  document.getElementById("settingsPanel").classList.add("hidden");
+}
+
+function cancelSettings(){
+
+  products = JSON.parse(JSON.stringify(backupProducts));
+  extras = JSON.parse(JSON.stringify(backupExtras));
+
+  document.getElementById("settingsPanel").classList.add("hidden");
+}
+
+function resetSettings(){
+
+  products = JSON.parse(JSON.stringify(backupProducts));
+  extras = JSON.parse(JSON.stringify(backupExtras));
+
+  alert("已重置到进入设定前状态");
+}
+
+function renderExtras(){
+
+  let html = "";
+
+  extras.forEach((e,i)=>{
+
+    let colorClass = "";
+
+    if(e > 0){
+      colorClass = "extra-plus";
+    }else if(e < 0){
+      colorClass = "extra-minus";
+    }else{
+      colorClass = "extra-zero";
+    }
+
+    html += `
+      <button class="extra-btn ${colorClass}" onclick="selectExtra(${e},this)">
+        ${e > 0 ? "+" : ""}${e.toFixed(2)}
+      </button>
+    `;
+  });
+
+  document.getElementById("extraArea").innerHTML = html;
+}
+
+function selectExtra(value,btn){
+
+  extraValue = value;
+
+  document.querySelectorAll(".extra-btn")
+    .forEach(b => b.classList.remove("extra-on"));
+
+  btn.classList.add("extra-on");
+
+  updatePreview();
+}
+
+function checkout(){
+
+  if(cart.length === 0){
+    alert("没有商品");
+    return;
+  }
+
+  let now = new Date();
+
+  // 格式化时间：2026-04-23_14-30-59
+  let timeStr =
+    now.getFullYear() + "-" +
+    String(now.getMonth()+1).padStart(2,"0") + "-" +
+    String(now.getDate()).padStart(2,"0") + "_" +
+    String(now.getHours()).padStart(2,"0") + "-" +
+    String(now.getMinutes()).padStart(2,"0") + "-" +
+    String(now.getSeconds()).padStart(2,"0");
+
+  let text = "";
+  text += "===== 收据 =====\n";
+  text += "客户: " + customerName + "\n";
+  text += "时间: " + now.toLocaleString() + "\n\n";
+
+  cart.forEach((c,i)=>{
+    text += (i+1) + ". ";
+    text += c.name + " | ";
+    text += "RM" + c.price + " x ";
+    text += c.weight + "kg = ";
+    text += "RM" + c.subtotal.toFixed(2) + "\n";
+  });
+
+  text += "\n-----------------\n";
+  text += "总金额: RM" + total.toFixed(2);
+
+  // =====================
+  // 💾 保存到销售记录
+  // =====================
+  let record = JSON.parse(localStorage.getItem("salesRecord")) || [];
+
+  record.push({
+    customer: customerName,
+    time: now.toLocaleString(),
+    total: total,
+    items: cart
+  });
+
+  localStorage.setItem("salesRecord", JSON.stringify(record));
+
+  // =====================
+  // 📥 下载 TXT（改文件名）
+  // =====================
+  let filename = customerName + "_" + timeStr + ".txt";
+
+  let blob = new Blob([text], {type: "text/plain"});
+  let url = URL.createObjectURL(blob);
+
+  let a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+
+  URL.revokeObjectURL(url);
+
+  // 清空购物车
+  cart = [];
+  total = 0;
+  renderCart();
+}
+
+function showSalesRecord(){
+
+  let record = JSON.parse(localStorage.getItem("salesRecord")) || [];
+
+  let html = "<h4>📊 销售记录</h4>";
+
+  if(record.length === 0){
+    html += "<p>暂无记录</p>";
+  }
+
+  record.forEach((r,i)=>{
+
+    html += `
+      <div style="margin-bottom:10px;">
+        
+       <button class="record-btn" onclick="toggleRecord(${i})">
+          ${i+1}. ${r.customer} | RM${r.total.toFixed(2)}
+        </button>
+
+        <div id="record_${i}" class="hidden" style="border:1px solid #ccc; padding:10px;">
+
+          时间: ${r.time}<br><br>
+
+          ${r.items.map((c,idx)=>`
+            ${idx+1}. ${c.name} |
+            RM${c.price} x ${c.weight}kg =
+            RM${c.subtotal.toFixed(2)}
+            <br>
+          `).join("")}
+
+          <br>
+          <b>总额: RM${r.total.toFixed(2)}</b>
+
+        </div>
+
+      </div>
+    `;
+  });
+
+  document.getElementById("settingsContent").innerHTML = html;
+}
+
+function toggleRecord(i){
+
+  // 先全部关掉
+  document.querySelectorAll("[id^='record_']")
+    .forEach(d => d.classList.add("hidden"));
+
+  // 再打开当前
+  document.getElementById("record_"+i)
+    .classList.remove("hidden");
+}
+
+</script>
+
+</body>
+</html>
